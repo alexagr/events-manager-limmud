@@ -9,21 +9,7 @@ class EM_Limmud_Tickets {
     }
 
     public static function summarize(&$summary, $EM_Event) {
-        $waiting_list_limits = array();
-        $waiting_list = get_post_meta($EM_Event->post_id, '_waiting_list', true);
-        if (!empty($waiting_list) && (strlen($waiting_list) > 3)) {
-            $waiting_list_array = explode(",", $waiting_list);
-            foreach ($waiting_list_array as $waiting_list_str) {
-                $waiting_list_data = explode("=", $waiting_list_str);
-                if ((count($waiting_list_data) != 2) || !is_numeric($waiting_list_data[1]))
-                    continue;
-
-                $key = $waiting_list_data[0];
-                $value = intval($waiting_list_data[1]);
-
-                $waiting_list_limits[$key] = $value;
-            }
-        }
+        $waiting_list_limits = EM_Limmud_Misc::get_waiting_list_config($EM_Event);
 
         $EM_Bookings = $EM_Event->get_bookings();
         foreach ($EM_Bookings->bookings as $EM_Booking) {
@@ -54,7 +40,7 @@ class EM_Limmud_Tickets {
 
             foreach ($keys as $key) {
                 if (!array_key_exists($key, $summary))
-                    $summary[$key] = array('limits'=>0, 'pending'=>0, 'partial'=>0, 'approved'=>0, 'not_fully_paid'=>0, 'waiting_list'=>0);
+                    $summary[$key] = array('pending'=>0, 'partial'=>0, 'approved'=>0, 'not_fully_paid'=>0, 'waiting_list'=>0);
 
                 if (($key == 'spaces') || ($key == 'no-accomodation')) {
                     $count = $EM_Booking->get_spaces();
@@ -83,19 +69,30 @@ class EM_Limmud_Tickets {
                 }
             }
         }
+    }
 
-        foreach ($waiting_list_limits as $waiting_list_key => $waiting_list_value) {
-            $found = false;
-            foreach ($summary as $key => $value) {
-                if (str_contains($key, $waiting_list_key)) {
-                    $summary[$key]['limits'] += $waiting_list_value;
-                    $found = true;
-                }
-            }
-
-            if (!$found)
-                $summary[$waiting_list_key] = array('limits'=>$waiting_list_value, 'pending'=>0, 'partial'=>0, 'approved'=>0, 'not_fully_paid'=>0, 'waiting_list'=>0);
+    public static function summary_keys($summary, $sorted) {
+        // summary rows order: hotels, rooms, no-accomodation, bookings, ... and "spaces" (total people) last
+        $keys = array_keys($summary);
+        if ($sorted) {
+            sort($keys);
         }
+        $order = array('rooms'=>1, 'no-accomodation'=>2, 'bookings'=>3, 'spaces'=>4);
+        $positions = array_flip($keys);
+        usort($keys, function($a, $b) use ($order, $positions) {
+            $a_order = array_key_exists($a, $order) ? $order[$a] : 0;
+            $b_order = array_key_exists($b, $order) ? $order[$b] : 0;
+            if ($a_order != $b_order) {
+                return $a_order - $b_order;
+            }
+            // keep original order (e.g. of hotels) within the same group
+            return $positions[$a] - $positions[$b];
+        });
+        return $keys;
+    }
+
+    public static function summary_label($key) {
+        return ($key == 'spaces') ? 'spaces (people)' : $key;
     }
 
     public static function output($EM_Event) {
@@ -161,18 +158,18 @@ class EM_Limmud_Tickets {
                         <th><?php esc_html_e('Awaiting Payment','events-limmud'); ?></th>
                         <th><?php esc_html_e('Not Fully Paid / Expired','events-limmud'); ?></th>
                         <th><?php esc_html_e('Waiting List','events-limmud'); ?></th>
-                        <th><?php esc_html_e('Limits','events-limmud'); ?></th>
                         <th>&nbsp;</th>
                     </tr>
                 </thead>
                 <?php
                     $col_count = 0;
-                    foreach ($summary as $key => $value) {
+                    foreach (self::summary_keys($summary, false) as $key) {
+                        $value = $summary[$key];
                         ?>
                         <tbody id="em-summary-<?php echo $col_count ?>" >
                             <tr class="em-summary-row">
                                 <td class="summary-item">
-                                    <?php echo $key; ?>
+                                    <?php echo esc_html(self::summary_label($key)); ?>
                                 </td>
                                 <td class="summary-approved">
                                     <?php echo $value['approved']; ?>
@@ -189,9 +186,6 @@ class EM_Limmud_Tickets {
                                 <td class="summary-waiting-list">
                                     <?php echo $value['waiting_list']; ?>
                                 </td>
-                                <td class="summary-limits">
-                                    <?php if ($value['limits'] > 0) echo $value['limits']; ?>
-                                </td>
                             </tr>
                         </tbody>
                         <?php
@@ -201,6 +195,8 @@ class EM_Limmud_Tickets {
             </table>
             </div>
         </div>
+        <?php self::output_waiting_list_limits(array($EM_Event), false); ?>
+        <?php self::output_room_limits(array($EM_Event), false); ?>
         <?php $event_bookings_url = get_permalink( get_option('dbem_event_bookings_page') ) . "?event_id=" . $EM_Event->event_id; ?>
         <div class="wrap">
             <h2><?php esc_html_e('Event Bookings','events-limmud'); ?></h2>
@@ -208,6 +204,251 @@ class EM_Limmud_Tickets {
         </div>
         <?php
         }
+    }
+
+    public static function payment_state($EM_Booking) {
+        // payment state of a booking that is counted towards limits:
+        //   'paid' - Approved, 'partial' - something paid (incl. expired "Partially Paid"), 'unpaid' - nothing paid yet
+        if ($EM_Booking->booking_status == 1) {
+            return 'paid';
+        }
+        if (($EM_Booking->booking_status == 7) || ((int)$EM_Booking->get_total_paid() > 0)) {
+            return 'partial';
+        }
+        return 'unpaid';
+    }
+
+    public static function state_label($remaining) {
+        if ($remaining > 0) {
+            return '<span style="color: #008a20;">' . esc_html__('Open','events-limmud') . '</span>';
+        }
+        return '<span style="color: #b32d2e; font-weight: bold;">' . esc_html__('Full','events-limmud') . '</span>';
+    }
+
+    public static function get_room_limits_data($EM_Event) {
+        // configured "Room Limit" limits vs their current state - using the same rules as check_room_limit()
+        // return NULL if event has no room limits, otherwise array('note'=>html, 'rows'=>array of table rows)
+        $room_limits = EM_Limmud_Misc::get_room_limit_config($EM_Event);
+        if (empty($room_limits)) {
+            return NULL;
+        }
+
+        $counts = array();
+        foreach ($room_limits as $index => $room_limit) {
+            $counts[$index] = array('paid'=>0, 'partial'=>0, 'unpaid'=>0, 'waiting_list'=>0);
+        }
+        foreach ($EM_Event->get_bookings()->bookings as $EM_Booking) {
+            $counted = in_array($EM_Booking->booking_status, EM_Limmud_Misc::$limits_counted_statuses);
+            if (!$counted && ($EM_Booking->booking_status != 8)) {
+                continue;
+            }
+            $room_type = EM_Limmud_Misc::get_booking_room_type($EM_Booking);
+            if (is_null($room_type)) {
+                continue;
+            }
+            $payment = $counted ? self::payment_state($EM_Booking) : 'waiting_list';
+            foreach ($room_limits as $index => $room_limit) {
+                if (in_array($room_type, $room_limit['configurations'], true)) {
+                    $counts[$index][$payment]++;
+                }
+            }
+        }
+
+        $rows = array();
+        foreach ($room_limits as $index => $room_limit) {
+            $value = $counts[$index];
+            $counted = $value['paid'] + $value['partial'] + $value['unpaid'];
+            $remaining = $room_limit['limit'] - $counted;
+            $rows[] = array(
+                'item' => esc_html(implode(' | ', $room_limit['configurations'])),
+                'configured' => $room_limit['limit'],
+                'counted' => $counted,
+                'paid' => $value['paid'],
+                'partial' => $value['partial'],
+                'unpaid' => $value['unpaid'],
+                'remaining' => $remaining,
+                'state' => self::state_label($remaining),
+                'waiting_list' => $value['waiting_list'],
+            );
+        }
+
+        $room_limit_behavior = get_post_meta($EM_Event->post_id, '_room_limit_behavior', true);
+        if ($room_limit_behavior == 'decline') {
+            $note = esc_html__('booking submit is declined','events-limmud');
+        } else {
+            $note = esc_html__('booking goes to Waiting List','events-limmud');
+        }
+        return array('note'=>$note, 'rows'=>$rows);
+    }
+
+    public static function get_waiting_list_limits_data($EM_Event) {
+        // configured "Waiting List" limits vs their current state - as calculated by check_waiting_list()
+        // return NULL if event has no waiting list limits, otherwise array('note'=>html, 'rows'=>array of table rows)
+        $waiting_list_config = EM_Limmud_Misc::get_waiting_list_config($EM_Event);
+        if (empty($waiting_list_config)) {
+            return NULL;
+        }
+
+        list($waiting_list_status, $waiting_list_remaining) = EM_Limmud_Misc::check_waiting_list($EM_Event);
+        // if "spaces" limit is defined - only it is checked
+        $spaces_limit = array_key_exists('spaces', $waiting_list_config);
+
+        // split counted amounts by payment state - using the same rules as check_waiting_list()
+        $payments = array();
+        foreach ($waiting_list_config as $key => $configured) {
+            $payments[$key] = array('paid'=>0, 'partial'=>0, 'unpaid'=>0);
+        }
+        // "spaces" limit is calculated by Events Manager: Approved bookings, plus Pending ones if they reserve spaces
+        $spaces_counted_statuses = array(1);
+        if (!get_option('dbem_bookings_approval') || get_option('dbem_bookings_approval_reserved')) {
+            $spaces_counted_statuses[] = 0;
+        }
+        foreach ($EM_Event->get_bookings()->bookings as $EM_Booking) {
+            $payment = self::payment_state($EM_Booking);
+            if ($spaces_limit) {
+                if (in_array($EM_Booking->booking_status, $spaces_counted_statuses)) {
+                    $payments['spaces'][$payment] += $EM_Booking->get_spaces();
+                }
+            } elseif (in_array($EM_Booking->booking_status, EM_Limmud_Misc::$limits_counted_statuses)) {
+                foreach (EM_Limmud_Misc::get_waiting_list_booking_counts($EM_Booking, $waiting_list_config) as $key => $count) {
+                    $payments[$key][$payment] += $count;
+                }
+            }
+        }
+
+        $rows = array();
+        foreach ($waiting_list_config as $key => $configured) {
+            if ($spaces_limit && ($key != 'spaces')) {
+                $rows[] = array(
+                    'item' => esc_html($key),
+                    'configured' => $configured,
+                    'counted' => '&mdash;',
+                    'paid' => '&mdash;',
+                    'partial' => '&mdash;',
+                    'unpaid' => '&mdash;',
+                    'remaining' => '&mdash;',
+                    'state' => esc_html__('Ignored ("spaces" limit is used)','events-limmud'),
+                );
+            } else {
+                $remaining = array_key_exists($key, $waiting_list_remaining) ? $waiting_list_remaining[$key] : $configured;
+                $rows[] = array(
+                    'item' => esc_html($key),
+                    'configured' => $configured,
+                    'counted' => $configured - $remaining,
+                    'paid' => $payments[$key]['paid'],
+                    'partial' => $payments[$key]['partial'],
+                    'unpaid' => $payments[$key]['unpaid'],
+                    'remaining' => $remaining,
+                    'state' => self::state_label($remaining),
+                );
+            }
+        }
+
+        if ($waiting_list_status == 0) {
+            $note = '<span style="color: #b32d2e; font-weight: bold;">' . esc_html__('Full - new bookings go to Waiting List','events-limmud') . '</span>';
+        } else {
+            $note = '<span style="color: #008a20; font-weight: bold;">' . esc_html__('Open - new bookings are accepted','events-limmud') . '</span>';
+        }
+        return array('note'=>$note, 'rows'=>$rows);
+    }
+
+    public static function output_limits_table($title, $item_header, $note_label, $events_data, $show_event, $waiting_list_column, $description) {
+        // $events_data: array of array('event'=>EM_Event, 'data'=>result of get_*_limits_data())
+        // $show_event: add "Event" column (with event note) - otherwise event note is shown above the table
+        if (empty($events_data)) {
+            return;
+        }
+        $columns = array(
+            'configured' => __('Configured','events-limmud'),
+            'counted' => __('Counted','events-limmud'),
+            'paid' => __('Approved','events-limmud'),
+            'partial' => __('Partially Paid','events-limmud'),
+            'unpaid' => __('Awaiting Payment','events-limmud'),
+            'remaining' => __('Remaining','events-limmud'),
+            'state' => __('State','events-limmud'),
+        );
+        if ($waiting_list_column) {
+            $columns['waiting_list'] = __('Waiting List','events-limmud');
+        }
+        ?>
+        <div class="wrap">
+            <h2><?php echo esc_html($title); ?></h2>
+            <?php if (!$show_event) { ?>
+            <p>
+                <strong><?php echo esc_html($note_label); ?></strong>
+                <?php echo $events_data[0]['data']['note']; ?>
+            </p>
+            <?php } ?>
+            <div class="table-wrap">
+            <table class="widefat">
+                <thead>
+                    <tr valign="top">
+                        <?php if ($show_event) { ?>
+                        <th><?php esc_html_e('Event','events-limmud'); ?></th>
+                        <?php } ?>
+                        <th><?php echo esc_html($item_header); ?></th>
+                        <?php foreach ($columns as $column_label) { ?>
+                        <th><?php echo esc_html($column_label); ?></th>
+                        <?php } ?>
+                    </tr>
+                </thead>
+                <?php foreach ($events_data as $event_data) { ?>
+                <tbody>
+                    <?php foreach ($event_data['data']['rows'] as $row_index => $row) { ?>
+                    <tr>
+                        <?php if ($show_event && ($row_index == 0)) { ?>
+                        <td rowspan="<?php echo count($event_data['data']['rows']); ?>">
+                            <?php echo apply_filters('translate_text', $event_data['event']->output('#_BOOKINGSLINK'), 'ru'); ?><br />
+                            <small><?php echo esc_html($note_label); ?> <?php echo $event_data['data']['note']; ?></small>
+                        </td>
+                        <?php } ?>
+                        <td><?php echo $row['item']; ?></td>
+                        <?php foreach ($columns as $column => $column_label) { ?>
+                        <td><?php echo $row[$column]; ?></td>
+                        <?php } ?>
+                    </tr>
+                    <?php } ?>
+                </tbody>
+                <?php } ?>
+            </table>
+            </div>
+            <p class="description"><?php echo esc_html($description); ?></p>
+        </div>
+        <?php
+    }
+
+    public static function output_room_limits($events, $show_event) {
+        $events_data = array();
+        foreach ($events as $EM_Event) {
+            $data = self::get_room_limits_data($EM_Event);
+            if (!empty($data)) {
+                $events_data[] = array('event'=>$EM_Event, 'data'=>$data);
+            }
+        }
+        self::output_limits_table(
+            __('Room Limits','events-limmud'),
+            __('Room Types (adults+children)','events-limmud'),
+            __('When room type is full:','events-limmud'),
+            $events_data, $show_event, true,
+            __('Counted: rooms (bookings with accomodation) in Pending, Awaiting Payment, Approved and Partially Paid statuses. A limit of N accepts exactly N rooms of these types. Waiting List: bookings of these room types currently in Waiting List (not counted).','events-limmud')
+        );
+    }
+
+    public static function output_waiting_list_limits($events, $show_event) {
+        $events_data = array();
+        foreach ($events as $EM_Event) {
+            $data = self::get_waiting_list_limits_data($EM_Event);
+            if (!empty($data)) {
+                $events_data[] = array('event'=>$EM_Event, 'data'=>$data);
+            }
+        }
+        self::output_limits_table(
+            __('Waiting List Limits','events-limmud'),
+            __('Limit','events-limmud'),
+            __('Current state:','events-limmud'),
+            $events_data, $show_event, false,
+            __('Counted: bookings in Pending, Awaiting Payment, Approved and Partially Paid statuses (Waiting List bookings are not counted). "bookings", "rooms" and hotel limits count bookings, "no-accomodation" counts participants, "spaces" counts booked spaces as calculated by Events Manager. A limit of N accepts exactly N; the next booking goes to Waiting List once all limits are full. Partially Paid includes both bookings still awaiting the rest of the payment and expired ones (in "Partially Paid" status); Awaiting Payment - Pending / Awaiting Payment bookings with nothing paid yet.','events-limmud')
+        );
     }
 
     public static function em_bookings_dashboard() {
@@ -244,7 +485,6 @@ class EM_Limmud_Tickets {
                         <th><?php esc_html_e('Awaiting Payment','events-limmud'); ?></th>
                         <th><?php esc_html_e('Not Fully Paid / Expired','events-limmud'); ?></th>
                         <th><?php esc_html_e('Waiting List','events-limmud'); ?></th>
-                        <th><?php esc_html_e('Limits','events-limmud'); ?></th>
                         <th>&nbsp;</th>
                     </tr>
                 </thead>
@@ -253,9 +493,7 @@ class EM_Limmud_Tickets {
             foreach ($events as $EM_Event) {
                 $event_id = $EM_Event->event_id;
                 $summary = $events_summary[$event_id];
-                $summary_keys = array_keys($summary);
-                sort($summary_keys);
-                foreach ($summary_keys as $key) {
+                foreach (self::summary_keys($summary, true) as $key) {
                     $value = $summary[$key];
                         ?>
                         <tbody id="em-summary-<?php echo $col_count ?>" >
@@ -264,7 +502,7 @@ class EM_Limmud_Tickets {
                                     <?php echo apply_filters('translate_text', $EM_Event->output('#_BOOKINGSLINK'), 'ru'); ?>
                                 </td>
                                 <td class="summary-item">
-                                    <?php echo $key; ?>
+                                    <?php echo esc_html(self::summary_label($key)); ?>
                                 </td>
                                 <td class="summary-approved">
                                     <?php echo $value['approved']; ?>
@@ -281,9 +519,6 @@ class EM_Limmud_Tickets {
                                 <td class="summary-waiting-list">
                                     <?php echo $value['waiting_list']; ?>
                                 </td>
-                                <td class="summary-limits">
-                                    <?php if ($value['limits'] > 0) echo $value['limits']; ?>
-                                </td>
                             </tr>
                         </tbody>
                         <?php
@@ -295,6 +530,8 @@ class EM_Limmud_Tickets {
             </div>
         </div>
         <?php
+            self::output_waiting_list_limits($events, true);
+            self::output_room_limits($events, true);
         }
     }
 

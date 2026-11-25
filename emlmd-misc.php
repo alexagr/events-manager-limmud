@@ -87,7 +87,7 @@ class EM_Limmud_Misc {
         $EM_Bookings_Table->statuses['waiting-list'] = array('label'=>'Waiting List', 'search'=>8);
         unset($EM_Bookings_Table->statuses['awaiting-online']);
         $EM_Bookings_Table->statuses['awaiting-payment'] = array('label'=>'Awaiting Payment', 'search'=>5);
-        $EM_Bookings_Table->statuses['needs-attention']['search'] = array(0,5,7);
+        $EM_Bookings_Table->statuses['needs-attention']['search'] = array(0,5,7,8);
         $EM_Bookings_Table->status = ( !empty($_REQUEST['status']) && array_key_exists($_REQUEST['status'], $EM_Bookings_Table->statuses) ) ? $_REQUEST['status']:get_option('dbem_default_bookings_search','needs-attention');
     }
 
@@ -336,22 +336,8 @@ class EM_Limmud_Misc {
         }
 	}
 
-    public static function check_waiting_list($EM_Event, $booking_hotel_name=NULL) {
-        // check that event has enough spaces available - as per "waiting_list" meta-data variable
-        // if $booking_hotel_name is not NULL - check rooms in specific hotel
-        // return array(status, waiting_list_limits), where:
-        //   status:
-        //     0 - spaces are not available in all hotels
-        //     1 - spaces are not available in $booking_hotel_name, but available in some other hotel
-        //     2 - spaces are available
-        //   waiting_list_limits: associative array of hotel names and remaining spaces
-
-        $waiting_list_limits = array();
-        $waiting_list = get_post_meta($EM_Event->post_id, '_waiting_list', true);
-        if (empty($waiting_list) || (strlen($waiting_list) <= 3)) {
-            return array(2, $waiting_list_limits);
-        }
-
+    public static function get_waiting_list_config($EM_Event) {
+        // parse "waiting_list" meta-data variable into associative array of limit name => configured value
         // "waiting_list" meta-data variable supports the following syntaxes:
         //   - comma-separated list of hotel_name=rooms_available - e.g. "King Solomon=30,Club Hotel=50,Astoria=0"
         //     where:
@@ -359,70 +345,128 @@ class EM_Limmud_Misc {
         //       - rooms_available is number of rooms available in specific hotel
         //   - limit on number of bookings - e.g. "bookings=50"
         //   - limit on number of spaces - e.g. "spaces=50"
-        $EM_Bookings = $EM_Event->get_bookings();
+        //   - limit on number of rooms / spaces without accomodation - e.g. "rooms=70" or "no-accomodation=50"
+        $waiting_list_limits = array();
+        $waiting_list = get_post_meta($EM_Event->post_id, '_waiting_list', true);
+        if (empty($waiting_list) || (strlen($waiting_list) <= 3)) {
+            return $waiting_list_limits;
+        }
 
-        $waiting_list_array = explode(",", $waiting_list);
-        foreach ($waiting_list_array as $waiting_list_str) {
+        foreach (explode(",", $waiting_list) as $waiting_list_str) {
             $waiting_list_data = explode("=", $waiting_list_str);
             if ((count($waiting_list_data) != 2) || !is_numeric($waiting_list_data[1]))
                 continue;
 
-            $key = $waiting_list_data[0];
-            $value = intval($waiting_list_data[1]);
+            $waiting_list_limits[$waiting_list_data[0]] = intval($waiting_list_data[1]);
+        }
+        return $waiting_list_limits;
+    }
 
-            $waiting_list_limits[$key] = $value;
+    // booking statuses that are counted towards "waiting_list" and "room_limit" limits
+    // (except "spaces" limit - which is calculated by Events Manager):
+    // Pending, Approved, Awaiting Payment, Partially Paid
+    public static $limits_counted_statuses = array(0, 1, 5, 7);
+
+    public static function get_waiting_list_booking_counts($EM_Booking, $waiting_list_limits) {
+        // return associative array of limit name => amount that booking is counted towards this limit
+        // (booking status is not checked here; "spaces" limit is not handled here)
+        $count = 1;
+        $hotel_name = '';
+        if (array_key_exists('hotel_name', $EM_Booking->booking_meta['booking'])) {
+            $hotel_name = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['hotel_name'], 'ru');
+        }
+        $limit_name = '';
+        if (array_key_exists('room_type', $EM_Booking->booking_meta['booking']) && array_key_exists('participation_type', $EM_Booking->booking_meta['booking'])) {
+            $participation_type = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['participation_type'], 'ru');
+            if ($participation_type == 'с проживанием') {
+                $limit_name = 'rooms';
+            } else {
+                $limit_name = 'no-accomodation';
+                $count = $EM_Booking->get_spaces();
+            }
         }
 
+        $counts = array();
+        foreach ($waiting_list_limits as $key => $value) {
+            if ((!empty($hotel_name) && str_contains($hotel_name, $key)) || (!empty($limit_name) && ($key == $limit_name)) || ($key == "bookings")) {
+                $counts[$key] = $count;
+            }
+        }
+        return $counts;
+    }
+
+    public static function check_waiting_list($EM_Event, $booking_hotel_name=NULL, $EM_Booking_current=NULL) {
+        // check that event has enough spaces available - as per "waiting_list" meta-data variable
+        // if $booking_hotel_name is not NULL - check rooms in specific hotel
+        // if $EM_Booking_current is not NULL - check whether this (already submitted) booking fits within the limits,
+        //   i.e. it is counted towards the limits and limit of N allows exactly N bookings/rooms/spaces;
+        //   otherwise - check whether there is room for one more booking
+        // return array(status, waiting_list_limits), where:
+        //   status:
+        //     0 - spaces are not available in all hotels
+        //     1 - spaces are not available in $booking_hotel_name, but available in some other hotel
+        //     2 - spaces are available
+        //   waiting_list_limits: associative array of hotel names and remaining spaces
+        //     (if "spaces" limit is defined - only it is checked, and other limits are returned as configured)
+
+        $waiting_list_limits = self::get_waiting_list_config($EM_Event);
         if (empty($waiting_list_limits)) {
             return array(2, $waiting_list_limits);
         }
 
+        $EM_Bookings = $EM_Event->get_bookings();
+
         foreach ($waiting_list_limits as $key => $value) {
             if ($key == "spaces") {
-                $booked_spaces = $EM_Bookings->get_booked_spaces();
+                $booked_spaces = $EM_Bookings->get_booked_spaces(true);
                 if (get_option('dbem_bookings_approval_reserved')) {
-                    $booked_spaces += $EM_Bookings->get_pending_spaces();
+                    $booked_spaces += $EM_Bookings->get_pending_spaces(true);
                 }
-                if ($booked_spaces >= $value) {
+                $waiting_list_limits[$key] = $value - $booked_spaces;
+                if (!empty($EM_Booking_current)) {
+                    // current booking is in "Awaiting Payment" status - so it is not counted in booked / pending spaces
+                    if ($booked_spaces + $EM_Booking_current->get_spaces(true) > $value) {
+                        return array(0, $waiting_list_limits);
+                    }
+                } elseif ($booked_spaces >= $value) {
                     return array(0, $waiting_list_limits);
                 }
                 return array(2, $waiting_list_limits);
             }
         }
 
+        // collect bookings that are counted towards the limits
+        // current booking (if any) is always counted - and taken from $EM_Booking_current, as event bookings may be cached
+        $current_booking_id = empty($EM_Booking_current) ? 0 : intval($EM_Booking_current->booking_id);
+        $counted_bookings = array();
         foreach ($EM_Bookings->bookings as $EM_Booking) {
-            switch ($EM_Booking->booking_status) {
-                case 0:
-                case 1:
-                case 5:
-                case 7:
-                    $count = 1;
-                    $hotel_name = '';
-                    if (array_key_exists('hotel_name', $EM_Booking->booking_meta['booking'])) {
-                        $hotel_name = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['hotel_name'], 'ru');
-                    }
-                    $limit_name = '';
-                    if (array_key_exists('room_type', $EM_Booking->booking_meta['booking']) && array_key_exists('participation_type', $EM_Booking->booking_meta['booking'])) {
-                        $participation_type = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['participation_type'], 'ru');
-                        if ($participation_type == 'с проживанием') {
-                            $limit_name = 'rooms';
-                        } else {
-                            $limit_name = 'no-accomodation';
-                            $count = $EM_Booking->get_spaces();
-                        }
-                    }
-                    foreach ($waiting_list_limits as $key => $value) {
-                        if ((!empty($hotel_name) && str_contains($hotel_name, $key)) || (!empty($limit_name) && ($key == $limit_name)) || ($key == "bookings")) {
-                            $waiting_list_limits[$key] = $value - $count;
-                        }
-                    }
-                    break;
+            if (($current_booking_id != 0) && (intval($EM_Booking->booking_id) == $current_booking_id)) {
+                continue;
+            }
+            if (in_array($EM_Booking->booking_status, self::$limits_counted_statuses)) {
+                $counted_bookings[] = $EM_Booking;
+            }
+        }
+        if (!empty($EM_Booking_current)) {
+            $counted_bookings[] = $EM_Booking_current;
+        }
+
+        // limits that current booking is counted towards - may reach 0 (but not go below it)
+        // all other limits must have room for at least one more booking
+        $current_booking_limits = array();
+        foreach ($counted_bookings as $EM_Booking) {
+            foreach (self::get_waiting_list_booking_counts($EM_Booking, $waiting_list_limits) as $key => $count) {
+                $waiting_list_limits[$key] -= $count;
+                if ($EM_Booking === $EM_Booking_current) {
+                    $current_booking_limits[$key] = true;
+                }
             }
         }
 
         $rooms_available = false;
         foreach ($waiting_list_limits as $key => $value) {
-            if ($value > 0) {
+            $min_value = array_key_exists($key, $current_booking_limits) ? 0 : 1;
+            if ($value >= $min_value) {
                 $rooms_available = true;
             }
         }
@@ -436,7 +480,8 @@ class EM_Limmud_Misc {
 
         $booking_hotel_rooms_available = true;
         foreach ($waiting_list_limits as $key => $value) {
-            if (str_contains($booking_hotel_name, $key) && ($value <= 0)) {
+            $min_value = array_key_exists($key, $current_booking_limits) ? 0 : 1;
+            if (str_contains($booking_hotel_name, $key) && ($value < $min_value)) {
                 $booking_hotel_rooms_available = false;
             }
         }
@@ -447,68 +492,79 @@ class EM_Limmud_Misc {
         }
     }
 
-    public static function check_room_limit($EM_Booking) {
-        // check that event has enough rooms of specific type available - as per "room_limit" meta-data variable
-        // return status (bool)
-
-        $EM_Event = $EM_Booking->get_event();
-
-        EM_Limmud_Booking::calculate_participants($EM_Booking);
-        $room_name = strval(EM_Limmud_Booking::$adult_num) . '+' . strval(EM_Limmud_Booking::$child_num);
-
-        $room_limit = get_post_meta($EM_Event->post_id, '_room_limit', true);
-        if (empty($room_limit) || (strlen($room_limit) <= 3)) {
-            return true;
-        }
-
+    public static function get_room_limit_config($EM_Event) {
+        // parse "room_limit" meta-data variable into array of array('configurations'=>array of room types, 'limit'=>N)
         // "room_limit" meta-data variable contains comma-separated list of <configurations>=<limit>, where:
         // <configurations> is <configuration1>|<configuration2>|...
         // and each <configuration> is <adult_num>+<child_num>:
         // e.g. "3+0|2+1=15,3+2=8"
-        $room_limit_array = explode(",", $room_limit);
-        foreach ($room_limit_array as $room_limit_str) {
+        $room_limits = array();
+        $room_limit = get_post_meta($EM_Event->post_id, '_room_limit', true);
+        if (empty($room_limit) || (strlen($room_limit) <= 3)) {
+            return $room_limits;
+        }
+
+        foreach (explode(",", $room_limit) as $room_limit_str) {
             $room_limit_data = explode("=", $room_limit_str);
             if ((count($room_limit_data) != 2) || !is_numeric($room_limit_data[1]))
                 continue;
 
-            $configurations_str = $room_limit_data[0];
-            $limit = intval($room_limit_data[1]);
+            $room_limits[] = array('configurations'=>explode("|", $room_limit_data[0]), 'limit'=>intval($room_limit_data[1]));
+        }
+        return $room_limits;
+    }
 
-            $configurations = explode("|", $configurations_str);
-            if (in_array($room_name, $configurations)) {
+    public static function get_booking_room_type($EM_Booking) {
+        // return booking room type as "<adult_num>+<child_num>", or NULL if booking has no room (no accomodation)
+        // note: overrides EM_Limmud_Booking participants numbers (as calculated for this booking)
+        if (!array_key_exists('room_type', $EM_Booking->booking_meta['booking'])) {
+            return NULL;
+        }
+        if (array_key_exists('participation_type', $EM_Booking->booking_meta['booking'])) {
+            $participation_type = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['participation_type'], 'ru');
+            if ($participation_type == 'без проживания') {
+                return NULL;
+            }
+        }
+        EM_Limmud_Booking::calculate_participants($EM_Booking);
+        return strval(EM_Limmud_Booking::$adult_num) . '+' . strval(EM_Limmud_Booking::$child_num);
+    }
+
+    public static function check_room_limit($EM_Booking) {
+        // check that event has enough rooms of specific type available - as per "room_limit" meta-data variable
+        // (booking itself is not counted - so limit of N allows exactly N rooms; bookings without accomodation are not limited)
+        // return status (bool)
+
+        $EM_Event = $EM_Booking->get_event();
+        $room_type = self::get_booking_room_type($EM_Booking);
+        if (is_null($room_type)) {
+            return true;
+        }
+
+        $result = true;
+        foreach (self::get_room_limit_config($EM_Event) as $room_limit) {
+            if (in_array($room_type, $room_limit['configurations'], true)) {
                 $count = 0;
-                $EM_Bookings = $EM_Event->get_bookings();
-                foreach ($EM_Bookings->bookings as $EM_Other_Booking) {
+                foreach ($EM_Event->get_bookings()->bookings as $EM_Other_Booking) {
                     if ($EM_Other_Booking->booking_id == $EM_Booking->booking_id) {
                         continue;
                     }
-                    switch ($EM_Other_Booking->booking_status) {
-                        case 0:
-                        case 1:
-                        case 5:
-                        case 7:
-                            if (array_key_exists('room_type', $EM_Other_Booking->booking_meta['booking'])) {
-                                $participation_type = 'с проживанием';
-                                if (array_key_exists('participation_type', $EM_Other_Booking->booking_meta['booking'])) {
-                                    $participation_type = apply_filters('translate_text', $EM_Other_Booking->booking_meta['booking']['participation_type'], 'ru');
-                                }
-                                if ($participation_type != 'без проживания') {
-                                    EM_Limmud_Booking::calculate_participants($EM_Other_Booking);
-                                    $booking_room_name = strval(EM_Limmud_Booking::$adult_num) . '+' . strval(EM_Limmud_Booking::$child_num);
-                                    if (in_array($booking_room_name, $configurations)) {
-                                        $count++;
-                                    }
-                                }
-                            }
-                            break;
+                    if (!in_array($EM_Other_Booking->booking_status, self::$limits_counted_statuses)) {
+                        continue;
+                    }
+                    $other_room_type = self::get_booking_room_type($EM_Other_Booking);
+                    if (!is_null($other_room_type) && in_array($other_room_type, $room_limit['configurations'], true)) {
+                        $count++;
                     }
                 }
-
-                return ($count < $limit);
+                $result = ($count < $room_limit['limit']);
+                break;
             }
         }
 
-        return true;
+        // restore participants numbers of the checked booking - callers use them (e.g. in error messages)
+        EM_Limmud_Booking::calculate_participants($EM_Booking);
+        return $result;
     }
 
     public static function em_booking_form_before_tickets($EM_Event) {

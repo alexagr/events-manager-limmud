@@ -1933,7 +1933,7 @@ HTML;
                 }
             } else {
                 $EM_Event = $EM_Booking->get_event();
-                list($waiting_list_status, $waiting_list_limits) = EM_Limmud_Misc::check_waiting_list($EM_Event);
+                list($waiting_list_status, $waiting_list_limits) = EM_Limmud_Misc::check_waiting_list($EM_Event, NULL, $EM_Booking);
 
                 $room_limit_behavior = get_post_meta($EM_Event->post_id, '_room_limit_behavior', true);
                 if ($room_limit_behavior != 'decline') {
