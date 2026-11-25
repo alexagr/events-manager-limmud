@@ -1460,6 +1460,19 @@ HTML;
             self::$child_min_age = 5;
             self::$adult_min_age = 18;
         }
+        if ($EM_Booking->event_id == 34) {
+            // 2026 registration without accomodation
+            self::$child_min_age = 5;
+            self::$adult_min_age = 18;
+        }
+        if ($EM_Booking->event_id == 35) {
+            // 2026 registration for volunteers
+            $participation_type = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['participation_type'], 'ru');
+            if ($participation_type == 'без проживания') {
+                self::$child_min_age = 5;
+                self::$adult_min_age = 18;
+            }
+        }
 
         $last_name = '';
         $event_date = date("U", $EM_Booking->get_event()->start()->getTimestamp());
@@ -1566,33 +1579,33 @@ HTML;
         self::$ticket_added = false;
         self::$ticket_error = false;
 
-        if ($EM_Booking->event_id == 29) {
-            // regular 2025 registration
+        if ($EM_Booking->event_id == 33) {
+            // regular 2026 registration
             if (self::$child_num == 0) {
                 if (self::$adult_num == 1) {
-                    $room_ticket = 334;
+                    $room_ticket = 378;
                 } elseif (self::$adult_num == 2) {
-                    $room_ticket = 334;
+                    $room_ticket = 378;
                 } elseif (self::$adult_num == 3) {
-                    $room_ticket = 335;
-                } else {
-                    return;
-                }
-            } else if (self::$adult_num == 2) {
-                if (self::$child_num == 1) {
-                    $room_ticket = 337;
-                } elseif (self::$child_num == 2) {
-                    $room_ticket = 339;
-                } elseif (self::$child_num == 3) {
-                    $room_ticket = 340;
+                    $room_ticket = 379;
                 } else {
                     return;
                 }
             } else if (self::$adult_num == 1) {
                 if (self::$child_num == 1) {
-                    $room_ticket = 336;
+                    $room_ticket = 380;
                 } elseif (self::$child_num == 2) {
-                    $room_ticket = 338;
+                    $room_ticket = 382;
+                } else {
+                    return;
+                }
+            } else if (self::$adult_num == 2) {
+                if (self::$child_num == 1) {
+                    $room_ticket = 381;
+                } elseif (self::$child_num == 2) {
+                    $room_ticket = 383;
+                } elseif (self::$child_num == 3) {
+                    $room_ticket = 384;
                 } else {
                     return;
                 }
@@ -1618,67 +1631,73 @@ HTML;
             */
         }
 
-        if ($EM_Booking->event_id == 30) {
-            // no accomodation 2025 registration
+        if ($EM_Booking->event_id == 34) {
+            // no accomodation 2026 registration
             $ticket_type = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['ticket_type'], 'ru');
-            $tickets_num = self::$adult_num + self::$child_num;
-            if ($tickets_num > 0) {
-                if (str_contains($ticket_type, 'все дни')) {
-                    self::add_ticket($EM_Booking, 344, $tickets_num);
-                } else {
-                    self::add_ticket($EM_Booking, 345, $tickets_num);
-                }
-                /*
-                // last day - ticket w/o meal
-                self::add_ticket($EM_Booking, 283, $tickets_num);
-                */
-            }
 
+            if (self::$adult_num > 0) {
+                if (str_contains($ticket_type, 'все дни')) {
+                    self::add_ticket($EM_Booking, 386, self::$adult_num);
+                } else {
+                    self::add_ticket($EM_Booking, 387, self::$adult_num);
+                }
+            }
+            if (self::$child_num > 0) {
+                if (str_contains($ticket_type, 'все дни')) {
+                    self::add_ticket($EM_Booking, 388, self::$child_num);
+                } else {
+                    self::add_ticket($EM_Booking, 389, self::$child_num);
+                }
+            }
+            /*
             $meal_voucher = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['meal_voucher'], 'ru');
             if (preg_match('/(\d+)\s+ваучер/', $meal_voucher, $matches)) {
                 $voucher_count = intval($matches[1]);
                 if ($voucher_count > 0) {
-                    self::add_ticket($EM_Booking, 346, $voucher_count);
+                    self::add_ticket($EM_Booking, 390, $voucher_count);
                 }
             }
+            */
         }
 
-        if ($EM_Booking->event_id == 31) {
-            // 2025 registration for volunteers and presenters
+        if ($EM_Booking->event_id == 35) {
+            // 2026 registration for volunteers and presenters
+            $discount_50_ticket = 0;  # 50% discount for volunteers and presenters
+            $discount_70_ticket = 0;  # 70% discount for org committee
+            $discount_100_ticket = 0; # 100% discount for VIPs
+
             $participation_type = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['participation_type'], 'ru');
             if ($participation_type == 'с проживанием') {
-                /*
-                $room_type = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['room_type'], 'ru');
-                */
-                $discount_50_ticket = 355;
-                $discount_70_ticket = 357;
-                $discount_100_ticket = 363;
+                $discount_50_ticket = 403;
+                $discount_70_ticket = 405;
+                $discount_100_ticket = 409;
+
                 if (self::$child_num == 0) {
                     if (self::$adult_num <= 2) {
-                        $room_ticket = 348;
+                        $room_ticket = 392;
                     } elseif (self::$adult_num == 3) {
-                        $room_ticket = 349;
-                        $discount_50_ticket = 356;
-                        $discount_70_ticket = 358;
-                        $discount_100_ticket = 364;
+                        $room_ticket = 393;
+                        $discount_50_ticket = 404;
+                        $discount_70_ticket = 406;
+                        $discount_100_ticket = 410;
                     } else {
                         return;
                     }
                 } else if (self::$adult_num == 2) {
                     if (self::$child_num == 1) {
-                        $room_ticket = 351;
+                        $room_ticket = 395;
                     } elseif (self::$child_num == 2) {
-                        $room_ticket = 353;
+                        $room_ticket = 397;
                     } elseif (self::$child_num == 3) {
-                        $room_ticket = 354;
+                        $room_ticket = 398;
                     } else {
                         return;
                     }
                 } else if (self::$adult_num == 1) {
                     if (self::$child_num == 1) {
-                        $room_ticket = 350;
+                        $room_ticket = 394;
                     } elseif (self::$child_num == 2) {
-                        $room_ticket = 352;
+                        $room_ticket = 396;
                     } else {
                         return;
                     }
@@ -1696,31 +1715,57 @@ HTML;
                 }
                 */
             } else {
-                // we have meal vouchers in 2025 - so let's not fill up no-accomodation option
-                return;
-
                 $ticket_days = apply_filters('translate_text', $EM_Booking->booking_meta['booking']['ticket_days'], 'ru');
+                # do not set $discount_50_ticket and $discount_70_ticket below as we use
+                # different discounts for volunteers / presenters / organizers:
+                # - volunteers and org committee can register for 3 days only - and get special ticket that includes meals
+                # - presenters get 100% discount for 1 day and 50% for 3 days
                 if (str_contains($ticket_days, 'три дня')) {
-                    $no_accomodation_ticket = 359;
-                    $discount_50_ticket = 361;
-                    $discount_70_ticket = 365;
-                    $discount_100_ticket = 0;
+                    $adult_ticket = 399;
+                    $child_ticket = 401;
+                    $ticket_days_num = 3;
+                    $ticket_with_meal = 407;  # special ticket with meal for volunteers and organizers
+                    $discount_presenter_ticket = 412;
+                    $discount_100_ticket = 413;
                 } else {
-                    $no_accomodation_ticket = 360;
-                    $discount_50_ticket = 362;
-                    $discount_70_ticket = 0;
-                    $discount_100_ticket = 0;
+                    $adult_ticket = 400;
+                    $child_ticket = 402;
+                    $ticket_days_num = 1;
+                    $ticket_with_meal = 0;
+                    $discount_presenter_ticket = 408;
+                    $discount_100_ticket = 408;
                 }
 
+                if (self::$adult_num > 0) {
+                    $adult_tickets_num = self::$adult_num;
+                    if ($ticket_days_num == 3) {
+                        $tickets_with_meal_num = self::$volunteer_num + self::$organizer_num;
+                        if (($tickets_with_meal_num > 0) && ($ticket_with_meal > 0)) {
+                            self::add_ticket($EM_Booking, $ticket_with_meal, $tickets_with_meal_num);
+                            $adult_tickets_num -= $tickets_with_meal_num;
+                        }
+                    }
+                    if ($adult_tickets_num > 0) {
+                        self::add_ticket($EM_Booking, $adult_ticket, $adult_tickets_num);
+                        if ((self::$presenter_num > 0) && ($discount_presenter_ticket > 0)) {
+                            self::add_ticket($EM_Booking, $discount_presenter_ticket, self::$presenter_num);
+                        }
+                    }
+                }
+                if (self::$child_num > 0) {
+                    self::add_ticket($EM_Booking, $child_ticket, self::$child_num);
+                }
+                /*
                 $tickets_num = self::$adult_num + self::$child_num;
                 if ($tickets_num > 0) {
                     self::add_ticket($EM_Booking, $no_accomodation_ticket, $tickets_num);
                 }
+                */
             }
 
-            $discount_num = self::$volunteer_num + self::$presenter_num;
-            if (($discount_num > 0) && ($discount_50_ticket > 0)) {
-                self::add_ticket($EM_Booking, $discount_50_ticket, $discount_num);
+            $discount_50_num = self::$volunteer_num + self::$presenter_num;
+            if (($discount_50_num > 0) && ($discount_50_ticket > 0)) {
+                self::add_ticket($EM_Booking, $discount_50_ticket, $discount_50_num);
             }
             if ((self::$organizer_num > 0) && ($discount_70_ticket > 0)) {
                 self::add_ticket($EM_Booking, $discount_70_ticket, self::$organizer_num);

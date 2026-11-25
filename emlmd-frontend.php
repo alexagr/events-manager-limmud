@@ -27,6 +27,9 @@ class EM_Limmud_Frontend {
         var TICKET_3_DAYS;
         var TICKET_1_DAY;
         var TICKET_INVALID;
+        var BED_TYPE_TWIN;
+        var BED_TYPE_DOUBLE;
+        var BED_TYPE_INVALID;
 
         function initGlobals() {
             if (!FIRST_RUN) {
@@ -43,6 +46,13 @@ class EM_Limmud_Frontend {
                 ROOM_FAMILY_1_1 = roomType[0].options[5].text;
                 ROOM_FAMILY_1_2 = roomType[0].options[6].text;
                 ROOM_INVALID = roomType[0].options[7].text;
+            }
+
+            var bedType = document.getElementsByName("bed_type");
+            if (bedType.length > 0) {
+                BED_TYPE_TWIN = bedType[0].options[0].text;
+                BED_TYPE_DOUBLE = bedType[0].options[1].text;
+                BED_TYPE_INVALID = bedType[0].options[2].text;
             }
 
             var busNeeded = document.getElementsByName("bus_needed");
@@ -134,52 +144,28 @@ class EM_Limmud_Frontend {
             var toddlers = 0;
             var registration = "";
             var participation_type = "";
+            var child_min_age = 2;
+            var adult_min_age = 12;
+            var real_adults = 0;
 
-            var d1 = new Date("2026-12-04");
-            var els = document.getElementsByClassName("em-attendee-fieldset");
-            for (var i = 0; i < els.length; i++) {
-                var inputs = els[i].querySelectorAll(".input-date-string");
-                for (var j = 0; j < inputs.length; j++) {
-                    var d2 = new Date(inputs[j].value);
-                    var d3 = new Date(d1 - d2);
-                    var age = Math.abs(d3.getUTCFullYear() - 1970);
-                    if (age >= 12) {
-                        adults++;
-                    } else {
-                        if (age >= 2) {
-                            kids++;
-                        } else {
-                            toddlers++;
-                        }
-                    }
-                    if ((age >= 3) && (age <= 17)) {
-                        child_program = true;
-                    }
-                }
-
-                var participation_types = els[i].querySelectorAll(".input-field-participation_type");
-                for (var j = 0; j < participation_types.length; j++) {
-                    if (participation_types[j].querySelector(".participation_type").selectedIndex == 0) {
-                        participation_types[j].nextElementSibling.style.display = 'none';
-                    } else {
-                        participation_types[j].nextElementSibling.style.display = 'block';
-                    }
-                }
-            }
-
-            var els = document.getElementsByName("em_tickets[333][spaces]");
+            var els = document.getElementsByName("em_tickets[377][spaces]");
             if (els.length > 0) {
                 registration = "regular";
                 participation_type = "hotel";
             } else {
-                els = document.getElementsByName("em_tickets[295][spaces]");
+                els = document.getElementsByName("em_tickets[385][spaces]");
                 if (els.length > 0) {
                     registration = "no-accomodation";
                     participation_type = "no-accomodation";
                 } else {
-                    els = document.getElementsByName("em_tickets[347][spaces]");
+                    els = document.getElementsByName("em_tickets[391][spaces]");
                     if (els.length > 0) {
                         registration = "volunteers";
+                        participation_type = "hotel";
+                        els = document.getElementsByName("participation_type");
+                        if ((els.length > 0) && (els[0].selectedIndex != 0)) {
+                            participation_type = "no-accomodation";
+                        }
                     } else {
                         els = document.getElementsByName("em_tickets[325][spaces]");
                         if (els.length > 0) {
@@ -199,6 +185,48 @@ class EM_Limmud_Frontend {
 				return;
 			}
 
+            if (participation_type == "no-accomodation") {
+                child_min_age = 5;
+                adult_min_age = 18;
+            }
+
+            var d1 = new Date("2026-12-17");
+            var els = document.getElementsByClassName("em-attendee-fieldset");
+            for (var i = 0; i < els.length; i++) {
+                var inputs = els[i].querySelectorAll(".input-date-string");
+                for (var j = 0; j < inputs.length; j++) {
+                    var d2 = new Date(inputs[j].value);
+                    var d3 = new Date(d1 - d2);
+                    var age = Math.abs(d3.getUTCFullYear() - 1970);
+                    if (age >= adult_min_age) {
+                        adults++;
+                    } else {
+                        if (age >= child_min_age) {
+                            kids++;
+                        } else {
+                            toddlers++;
+                        }
+                    }
+                    if ((age >= 3) && (age <= 17)) {
+                        child_program = true;
+                    }
+                    if (age >= 18) {
+                        real_adults++;
+                    }
+                }
+
+                /*
+                var participation_types = els[i].querySelectorAll(".input-field-participation_type");
+                for (var j = 0; j < participation_types.length; j++) {
+                    if (participation_types[j].querySelector(".participation_type").selectedIndex == 0) {
+                        participation_types[j].nextElementSibling.style.display = 'none';
+                    } else {
+                        participation_types[j].nextElementSibling.style.display = 'block';
+                    }
+                }
+                */
+            }
+
             var language = "ru";
             if (document.getElementsByTagName("html")[0].getAttribute("lang").includes("he")) {
                 language = "he";
@@ -209,23 +237,23 @@ class EM_Limmud_Frontend {
                 var summary_text = "";
                 if ((adults == 0) && (kids == 0)) {
                     if (language == "ru") {
-                        summary_text += "нет ни одного участника старше 2 лет";
+                        summary_text += "нет ни одного участника старше " + child_min_age + " лет";
                     } else {
-                        summary_text += "אין אף משתתף/ת מעל גיל 2";
+                        summary_text += "אין אף משתתף/ת מעל גיל " + child_min_age;
                     }
                 } else {
                     if (adults == 1) {
                         if (language == "ru") {
-                            summary_text += "один взрослый участник (старше 12 лет)";
+                            summary_text += "один взрослый участник (старше " + adult_min_age + " лет)";
                         } else {
-                            summary_text += "משתתף/ת מבוגר/ת אחד/ת (מעל גיל 12)";
+                            summary_text += "משתתף/ת מבוגר/ת אחד/ת (מעל גיל " + adult_min_age + ")";
                         }
                     }
                     else if (adults > 1) {
                         if (language == "ru") {
-                            summary_text += adults.toString() + " взрослых участника (старше 12 лет)";
+                            summary_text += adults.toString() + " взрослых участника (старше " + adult_min_age + " лет)";
                         } else {
-                            summary_text += adults.toString() + " משתתפים/ות מבוגרים/ות (מעל גיל 12)";
+                            summary_text += adults.toString() + " משתתפים/ות מבוגרים/ות (מעל גיל " + adult_min_age + ")";
                         }
                     }
                     if ((kids > 0) && (summary_text != "")) {
@@ -241,46 +269,41 @@ class EM_Limmud_Frontend {
                     }
                     if (kids == 1) {
                         if (language == "ru") {
-                            summary_text += "один ребенок (от 2 до 11 лет)";
+                            summary_text += "один ребенок (от " + child_min_age + " до " + (adult_min_age - 1) + " лет)";
                         } else {
-                            summary_text += "ילד/ה אחד/ת (מגיל 2 עד 11)";
+                            summary_text += "ילד/ה אחד/ת (מגיל " + child_min_age + " עד " + (adult_min_age - 1) + ")";
                         }
                     }
                     else if (kids > 1) {
                         if (language == "ru") {
-                            summary_text += kids.toString() + " ребенка (от 2 до 11 лет)";
+                            summary_text += kids.toString() + " ребенка (от " + child_min_age + " до " + (adult_min_age - 1) + " лет)";
                         } else {
-                            summary_text += kids.toString() + " ילדים/ות (מגיל 2 עד 11)";
+                            summary_text += kids.toString() + " ילדים/ות (מגיל " + child_min_age + " עד " + (adult_min_age - 1) + ")";
                         }
                     }
                     if (toddlers > 0) {
                         summary_text += " и ";
                         if (toddlers == 1) {
                             if (language == "ru") {
-                                summary_text += "один малыш (младше 2 лет)";
+                                summary_text += "один малыш (младше " + child_min_age + " лет)";
                             } else {
-                                summary_text += "תינוק אחד (עד גיל 2)";
+                                summary_text += "תינוק אחד (עד גיל " + child_min_age + ")";
                             }
                         } else {
                             if (language == "ru") {
-                                summary_text += toddlers.toString() + " малышей (младше 2 лет)";
+                                summary_text += toddlers.toString() + " малышей (младше " + child_min_age + " лет)";
                             } else {
-                                summary_text += toddlers.toString() + " תינוקות (עד גיל 2)";
+                                summary_text += toddlers.toString() + " תינוקות (עד גיל " + child_min_age + ")";
                             }
                         }
                     }
                 }
-                els[0].innerText = "В вашей регистрации " + summary_text + ".";
-                els[0].style.color = "dodgerblue";
-            }
-
-            els = document.getElementsByName("participation_type");
-            if (els.length > 0) {
-                if (els[0].selectedIndex == 0) {
-                    participation_type = "hotel";
+                if (language == "ru") {
+                    els[0].innerText = "В вашей регистрации " + summary_text + ".";
                 } else {
-                    participation_type = "no-accomodation";
+                    els[0].innerText = "ההזמנה כוללת " + summary_text + ".";
                 }
+                els[0].style.color = "dodgerblue";
             }
 
             initGlobals();
@@ -291,17 +314,17 @@ class EM_Limmud_Frontend {
                 displayField("room_type", true);
                 if (adults == 0) {
                     if (language == "ru") {
-                        room_error = "В заказе должен присутствовать как минимум один взрослый участник (старше 12 лет)";
+                        room_error = "В заказе должен присутствовать как минимум один взрослый участник (старше " + adult_min_age + " лет)";
                     } else {
-                        room_error = "בהזמנה חייב/ת להיות לפחות מבוגר/ת אחד/ת (מעל גיל 12)";
+                        room_error = "בהזמנה חייב/ת להיות לפחות מבוגר/ת אחד/ת (מעל גיל " + adult_min_age + ")";
                     }
                     updateComboBox("room_type", [ROOM_INVALID]);
                 }
                 else if (adults > 3) {
                     if (language == "ru") {
-                        room_error = "В заказе не может быть больше трех взрослых участников (старше 12 лет)";
+                        room_error = "В заказе не может быть больше трех взрослых участников (старше " + adult_min_age + " лет)";
                     } else {
-                        room_error = "בהזמנה לא יכולים להיות יותר מ-3 משתתפים/ות מבוגרים/ות (מעל גיל 12)";
+                        room_error = "בהזמנה לא יכולים להיות יותר מ-3 משתתפים/ות מבוגרים/ות (מעל גיל " + adult_min_age + ")";
                     }
                     updateComboBox("room_type", [ROOM_INVALID]);
                 }
@@ -346,21 +369,32 @@ class EM_Limmud_Frontend {
                     }
                 }
 
-                var display_room_info = false;
-                if (toddlers > 0) {
-                    var els = document.getElementsByName("room_info_label");
-                    if (els.length > 0) {
+                var els = document.getElementsByName("room_info_label");
+                if (els.length > 0) {
+                    els[0].innerText = "";
+                    els[0].style.color = "darkorange";
+
+                    if ((real_adults == 3) && (kids == 0)) {
+                        if (language == "ru") {
+                            els[0].innerText = "Напоминаем, что третья кровать меньше по размеру, чем две основные кровати, и может быть некомфортной для взрослых участников.";
+                        } else {
+                            els[0].innerText = "תזכורת: המיטה השלישית קטנה יותר משתי המיטות העיקריות, ולכן היא עשויה שלא להיות נוחה למשתתפים מבוגרים.";
+                        }
+                    }
+                    /*
+                    if (toddlers > 0) {
                         if (language == "ru") {
                             els[0].innerText = "Для младенцев младше 2 лет есть опция установить люльку в номер. Об этом необходимо будет сообщить работникам гостиницы при получении ключей и оплатить 100 ₪.";
                         } else {
                             els[0].innerText = "לתינוקות עד גיל 2 ישנה אפשרות להוסיף עריסה לחדר. יש להודיע על כך לעובדי המלון בעת קבלת המפתחות ולשלם 100 ₪.";
                         }
-                        els[0].style.color = "dodgerblue";
-                        display_room_info = true;
                     }
+                    */
+                    displayElementByName("room_info_label", els[0].innerText != "");
                 }
-                displayElementByName("room_info_label", display_room_info);
 
+                displayField("bed_type", true);
+                updateComboBox("bed_type", [BED_TYPE_TWIN, BED_TYPE_DOUBLE]);
                 /*
                 displayField("bus_needed", true);
                 updateComboBox("bus_needed", [BUS_NO, BUS_TEL_AVIV]);
@@ -370,6 +404,9 @@ class EM_Limmud_Frontend {
             } else {
                 displayField("room_type", false);
                 updateComboBox("room_type", [ROOM_INVALID]);
+
+                displayField("bed_type", false);
+                updateComboBox("bed_type", [BED_TYPE_INVALID]);
                 /*
                 displayField("bus_needed", false);
                 updateComboBox("bus_needed", [BUS_INVALID]);
