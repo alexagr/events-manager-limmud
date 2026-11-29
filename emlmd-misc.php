@@ -22,6 +22,7 @@ class EM_Limmud_Misc {
         add_filter('em_bookings_get_pending_spaces', array(__CLASS__, 'em_bookings_get_pending_spaces'), 2, 2);
         add_filter('em_booking_validate', array(__CLASS__, 'em_booking_validate'), 13, 2);
         add_action('em_bookings_single_metabox_footer',array(__CLASS__, 'em_bookings_single_metabox_footer'), 10, 1);
+        add_action('em_bookings_single_metabox_footer',array(__CLASS__, 'admin_booking_tickets_order'), 20, 1);
         add_action('em_booking_email_after_send',array(__CLASS__, 'em_booking_email_after_send'), 10, 1);
         add_filter('em_booking_get_total_paid',array(__CLASS__, 'get_total_paid'), 11, 2);
         add_filter('em_booking_get_post', array(__CLASS__, 'record_booking_ip'), 10, 2);
@@ -809,6 +810,73 @@ class EM_Limmud_Misc {
                 <a href="<?php echo EM_Limmud_Booking::get_payment_link($EM_Booking); ?>"><?php echo EM_Limmud_Booking::get_payment_link($EM_Booking); ?></a>
             </div>
         </div>
+        <?php
+    }
+
+    // reorder tickets table in admin booking view: "participants" tickets (with attendee details) first,
+    // then other booked tickets, then tickets with 0 spaces - which are hidden until "Modify Booking" is clicked
+    public static function admin_booking_tickets_order($EM_Booking) {
+        if (empty($EM_Booking->event_id)) {
+            return; // e.g. multiple bookings view
+        }
+        $participant_ticket_ids = array();
+        foreach ($EM_Booking->get_event()->get_bookings()->get_tickets()->tickets as $EM_Ticket) {
+            // tickets that collect information about participants have price less than $1
+            if (($EM_Ticket->ticket_price >= 0) && ($EM_Ticket->ticket_price < 1)) {
+                $participant_ticket_ids[] = (int)$EM_Ticket->ticket_id;
+            }
+        }
+        ?>
+        <style>
+            table.em-tickets-bookings-table:not(.emlmd-editing) tr.emlmd-zero-ticket { display: none; }
+            /* EM Pro attendee-forms.js hides the row following a ticket whose spaces were set to 0, assuming it holds
+               that ticket's attendee forms - for tickets without attendee forms it hides the next ticket instead */
+            table.em-tickets-bookings-table.emlmd-editing tr.emlmd-ticket-row { display: table-row !important; }
+        </style>
+        <script type="text/javascript">
+            jQuery(function($) {
+                var participantIds = <?php echo wp_json_encode($participant_ticket_ids); ?>;
+                var $table = $('table.em-tickets-bookings-table');
+                if (!$table.length) {
+                    return;
+                }
+                var $tbody = $table.children('tbody').first();
+                $tbody.children('tr').filter(function() { return this.cells.length === 0; }).remove();
+
+                // group each ticket row with the rows that follow it (attendee details)
+                var participants = [], booked = [], empty = [], group = null;
+                $tbody.children('tr').each(function() {
+                    var $input = $(this).find('input.em-ticket-select');
+                    if (!$input.length) {
+                        if (group) {
+                            group.push(this);
+                        }
+                        return;
+                    }
+                    var match = ($input.attr('name') || '').match(/^em_tickets\[(\d+)\]/);
+                    var ticketId = match ? parseInt(match[1], 10) : 0;
+                    $(this).addClass('emlmd-ticket-row');
+                    group = [this];
+                    if ((parseInt($input.val(), 10) || 0) === 0) {
+                        empty.push(group);
+                    } else if (participantIds.indexOf(ticketId) !== -1) {
+                        participants.push(group);
+                    } else {
+                        booked.push(group);
+                    }
+                });
+                $.each(participants.concat(booked, empty), function(i, rows) {
+                    $tbody.append(rows);
+                });
+                $.each(empty, function(i, rows) {
+                    $(rows).addClass('emlmd-zero-ticket');
+                });
+
+                // show tickets with 0 spaces only while editing the booking
+                $('#em-booking-submit-modify').on('click', function() { $table.addClass('emlmd-editing'); });
+                $('#em-booking-submit-cancel').on('click', function() { $table.removeClass('emlmd-editing'); });
+            });
+        </script>
         <?php
     }
 
