@@ -24,6 +24,37 @@ class EM_Limmud_Misc {
         add_action('em_bookings_single_metabox_footer',array(__CLASS__, 'em_bookings_single_metabox_footer'), 10, 1);
         add_action('em_booking_email_after_send',array(__CLASS__, 'em_booking_email_after_send'), 10, 1);
         add_filter('em_booking_get_total_paid',array(__CLASS__, 'get_total_paid'), 11, 2);
+        add_filter('em_booking_get_post', array(__CLASS__, 'record_booking_ip'), 10, 2);
+        add_filter('em_bookings_table_cols_template', array(__CLASS__, 'bookings_table_ip_col'), 10, 2);
+        add_filter('em_bookings_table_rows_col_booking_ip', array(__CLASS__, 'bookings_table_ip_value'), 10, 5);
+    }
+
+    // record IP address of the person submitting a new booking from the public booking form
+    // (the form is submitted via admin-ajax.php, so is_admin() can't be used to tell it apart from admin edits)
+    // the site is not behind a proxy/CDN, so REMOTE_ADDR is the real client address;
+    // X-Forwarded-For / CF-Connecting-IP headers are set by the client and are not trusted
+    public static function record_booking_ip($result, $EM_Booking) {
+        if (empty($EM_Booking->booking_id) && !empty($_REQUEST['action']) && ($_REQUEST['action'] == 'booking_add')) {
+            // admin manual bookings (Events Manager Pro) - verify the nonce so a visitor can't skip logging by adding the parameter
+            if (!empty($_REQUEST['manual_booking']) && wp_verify_nonce($_REQUEST['manual_booking'], 'em_manual_booking_' . $EM_Booking->event_id)) {
+                return $result;
+            }
+            $ip = isset($_SERVER['REMOTE_ADDR']) ? filter_var($_SERVER['REMOTE_ADDR'], FILTER_VALIDATE_IP) : false;
+            $EM_Booking->booking_meta['ip'] = ($ip !== false) ? $ip : '';
+            $user_agent = isset($_SERVER['HTTP_USER_AGENT']) ? sanitize_text_field($_SERVER['HTTP_USER_AGENT']) : '';
+            $EM_Booking->booking_meta['user_agent'] = substr($user_agent, 0, 255);
+        }
+        return $result;
+    }
+
+    public static function bookings_table_ip_col($cols_template, $EM_Bookings_Table) {
+        $cols_template['booking_ip'] = 'IP Address';
+        return $cols_template;
+    }
+
+    public static function bookings_table_ip_value($val, $EM_Booking, $EM_Bookings_Table, $format, $object) {
+        $ip = isset($EM_Booking->booking_meta['ip']) ? $EM_Booking->booking_meta['ip'] : '';
+        return (($format == 'html') || empty($format)) ? esc_html($ip) : $ip;
     }
 
     public static function show_edit_columns($columns) {
