@@ -432,7 +432,9 @@ class EM_Limmud_Misc {
         // if $booking_hotel_name is not NULL - check rooms in specific hotel
         // if $EM_Booking_current is not NULL - check whether this (already submitted) booking fits within the limits,
         //   i.e. it is counted towards the limits and limit of N allows exactly N bookings/rooms/spaces;
-        //   otherwise - check whether there is room for one more booking
+        //   only limits that this booking is counted towards are checked (e.g. booking without accomodation is not
+        //   affected by "rooms" limit) - and booking that is not counted towards any limit always fits;
+        //   otherwise - check whether there is room for one more booking (in any of the limits)
         // return array(status, waiting_list_limits), where:
         //   status:
         //     0 - spaces are not available in all hotels
@@ -484,7 +486,6 @@ class EM_Limmud_Misc {
         }
 
         // limits that current booking is counted towards - may reach 0 (but not go below it)
-        // all other limits must have room for at least one more booking
         $current_booking_limits = array();
         foreach ($counted_bookings as $EM_Booking) {
             foreach (self::get_waiting_list_booking_counts($EM_Booking, $waiting_list_limits) as $key => $count) {
@@ -495,10 +496,20 @@ class EM_Limmud_Misc {
             }
         }
 
+        if (!empty($EM_Booking_current)) {
+            // submitted booking must fit within all limits that it is counted towards
+            foreach ($current_booking_limits as $key => $counted) {
+                if ($waiting_list_limits[$key] < 0) {
+                    return array(0, $waiting_list_limits);
+                }
+            }
+            return array(2, $waiting_list_limits);
+        }
+
+        // no current booking - some limit must have room for at least one more booking
         $rooms_available = false;
         foreach ($waiting_list_limits as $key => $value) {
-            $min_value = array_key_exists($key, $current_booking_limits) ? 0 : 1;
-            if ($value >= $min_value) {
+            if ($value >= 1) {
                 $rooms_available = true;
             }
         }
@@ -512,8 +523,7 @@ class EM_Limmud_Misc {
 
         $booking_hotel_rooms_available = true;
         foreach ($waiting_list_limits as $key => $value) {
-            $min_value = array_key_exists($key, $current_booking_limits) ? 0 : 1;
-            if (str_contains($booking_hotel_name, $key) && ($value < $min_value)) {
+            if (str_contains($booking_hotel_name, $key) && ($value < 1)) {
                 $booking_hotel_rooms_available = false;
             }
         }
