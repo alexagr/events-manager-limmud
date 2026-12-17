@@ -13,7 +13,7 @@ class EM_Limmud_CSV {
     public static function em_bookings_table_export_options() {
         ?>
         <hr />
-        <h4>Limmud 2025 reports</h4>
+        <h4>Limmud 2026 reports</h4>
         <p>There reports collect data from all relevant events and use pre-defined formats. Generic split and columns to export settings are irrelevant.</p>
         <p>Full bookings report <input type="checkbox" name="limmud_full" value="1" />
         <a href="#" title="Complete information about all bookings and their tickets">?</a></p>
@@ -60,7 +60,7 @@ class EM_Limmud_CSV {
 
         $events = EM_Events::get(array('scope'=>'all'));
         foreach ($events as $EM_Event) {
-            if (($EM_Event->event_id != 29) && ($EM_Event->event_id != 30) && ($EM_Event->event_id != 31)) {
+            if (($EM_Event->event_id != 33) && ($EM_Event->event_id != 34) && ($EM_Event->event_id != 35)) {
                 continue;
             }
             /*
@@ -377,6 +377,7 @@ class EM_Limmud_CSV {
                         $last_name = '';
                         $age = 0;
                         $role = '';
+                        $passport = '';
                         foreach( $attendee_data as $field_label => $field_value) {
                             $label = apply_filters('translate_text', $field_label, 'ru');
                             if ($label == 'Имя (на английском)') {
@@ -403,6 +404,9 @@ class EM_Limmud_CSV {
                             if ($label == 'Участвует в качестве') {
                                 $role = apply_filters('translate_text', $field_value, 'ru');
                             }
+                            if (($passport === '') && (mb_stripos($label, 'паспорт') !== false || stripos($field_label, 'passport') !== false)) {
+                                $passport = $field_value;
+                            }
                         }
                         $full_name = trim($first_name . ' ' . $last_name);
                         if ($role == 'волонтер') {
@@ -419,7 +423,8 @@ class EM_Limmud_CSV {
                             'first_name' => $first_name,
                             'last_name' => $last_name,
                             'age' => $age,
-                            'role' => $role
+                            'role' => $role,
+                            'passport' => $passport
                         );
                     }
                 }
@@ -448,7 +453,7 @@ class EM_Limmud_CSV {
 
         $events = EM_Events::get(array('scope'=>'all'));
         foreach ($events as $EM_Event) {
-            if (($EM_Event->event_id != 29) && ($EM_Event->event_id != 31)) {  // 29 is regular registration, 31 is volunteers
+            if (($EM_Event->event_id != 33) && ($EM_Event->event_id != 35)) {  // 33 is regular registration, 35 is volunteers
                 continue;
             }
             $event_date = date("U", $EM_Event->start()->getTimestamp());
@@ -570,7 +575,7 @@ class EM_Limmud_CSV {
 
         $events = EM_Events::get(array('scope'=>'all'));
         foreach ($events as $EM_Event) {
-            if (($EM_Event->event_id != 29) && ($EM_Event->event_id != 30) && ($EM_Event->event_id != 31)) {  // 29 is regular registration, 30 is no accomodation, 31 is volunteers
+            if (($EM_Event->event_id != 33) && ($EM_Event->event_id != 34) && ($EM_Event->event_id != 35)) {  // 33 is regular registration, 34 is no accomodation, 35 is volunteers
                 continue;
             }
             $event_date = date("U", $EM_Event->start()->getTimestamp());
@@ -617,7 +622,7 @@ class EM_Limmud_CSV {
         # sort orders by id
         ksort($orders);
 
-        $headers = array('event_id', 'booking_id', 'status', 'person', 'email', 'phone', 'first_name', 'last_name', 'age', 'role');
+        $headers = array('event_id', 'booking_id', 'status', 'person', 'email', 'phone', 'first_name', 'last_name', 'age', 'role', 'passport');
         fputcsv($handle, $headers, $delimiter);
 
         foreach($orders as $order) {
@@ -633,6 +638,7 @@ class EM_Limmud_CSV {
                 $row[] = $participant['last_name'];
                 $row[] = $participant['age'];
                 $row[] = $participant['role'];
+                $row[] = $participant['passport'];
                 fputcsv($handle, $row, $delimiter);
             }
         }
